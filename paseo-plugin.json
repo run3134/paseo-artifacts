@@ -2,7 +2,13 @@
   "id": "artifacts",
   "name": "Artifacts",
   "description": "Agent-written Markdown and HTML documents in a side panel you can preview, edit, and export as files.",
-  "media": [],
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/screenshot-preview.png",
+    "assets/screenshot-split.png",
+    "assets/screenshot-html.png",
+    "assets/screenshot-light.png"
+  ],
   "requirements": {
     "paseo": ">=0.18.2"
   },

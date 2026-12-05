@@ -7,6 +7,8 @@ preview them, edit them, and export them as files to share.
 An artifact is a plain `.md` or `.html` file in a folder you choose for each workspace. There is no
 database and no hosting: the files are the source of truth, and sharing means sending the file.
 
+![The Artifacts panel editing a Markdown release plan](assets/screenshot-preview.png)
+
 ## Features
 
 - **Agent integration.** Agents get two tools: `show_artifact` opens a file in the panel and leaves a

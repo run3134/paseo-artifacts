@@ -129,6 +129,7 @@ const RICH_CSS = `
 .pa-rich { height: 100%; overflow-y: auto; }
 .pa-rich .milkdown { min-height: 100%; }
 .pa-doc { outline: none; min-height: 100%; box-sizing: border-box; padding: 24px 28px 64px;
+  max-width: 880px; margin: 0 auto;
   color: var(--pa-fg); caret-color: var(--pa-fg); font-size: 15px; line-height: 1.65;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Helvetica, Arial, sans-serif;
   word-wrap: break-word; white-space: pre-wrap; white-space: break-spaces;
@@ -149,7 +150,8 @@ const RICH_CSS = `
 .pa-doc li { position: relative; }
 .pa-doc li > p { margin: 0.15em 0; }
 .pa-doc li[data-item-type="task"] { list-style: none; }
-.pa-doc li[data-item-type="task"]::before { content: ""; position: absolute; left: -1.45em; top: 0.38em;
+.pa-doc ul:has(> li[data-item-type="task"]) { padding-left: 1.9em; }
+.pa-doc li[data-item-type="task"]::before { content: ""; position: absolute; left: -24px; top: 5px;
   width: 14px; height: 14px; box-sizing: border-box; border: 1.5px solid var(--pa-muted); border-radius: 4px;
   cursor: pointer; font-size: 11px; line-height: 11px; text-align: center; color: var(--pa-accent-fg); }
 .pa-doc li[data-item-type="task"][data-checked="true"]::before { content: "\\2713"; background: var(--pa-accent); border-color: var(--pa-accent); }
