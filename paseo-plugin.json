@@ -1,0 +1,23 @@
+{
+  "id": "artifacts",
+  "name": "Artifacts",
+  "description": "Agent-written Markdown and HTML documents in a side panel you can preview, edit, and export as files.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.18.2"
+  },
+  "translations": {
+    "zh-CN": {
+      "name": "Artifacts",
+      "description": "在对话旁的面板里预览、编辑 agent 写的 Markdown 和 HTML 文档，并导出成文件分享。"
+    }
+  },
+  "build": [
+    [
+      "npm",
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts"
+    ]
+  ]
+}
