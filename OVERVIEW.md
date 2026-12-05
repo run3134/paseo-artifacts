@@ -1,4 +1,4 @@
-Artifacts shows the documents your agents write in a panel beside the chat, where you can preview, edit, and export them as files.
+Artifact editor shows the documents your agents write in a panel beside the chat, where you can preview, edit, and export them as files.
 
 An artifact is a plain Markdown or HTML file in a folder you choose for each workspace. Agents write it with their normal file tools and call `show_artifact`, which opens the Artifacts panel and leaves a card in the chat that reopens it. The panel keeps the artifacts you opened as tabs, and its Open button lists every artifact in the folder.
 

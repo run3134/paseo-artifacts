@@ -1,6 +1,6 @@
 {
   "id": "artifacts",
-  "name": "Artifacts",
+  "name": "Artifact editor",
   "description": "Agent-written Markdown and HTML documents in a side panel you can preview, edit, and export as files.",
   "icon": "assets/icon.png",
   "media": [
@@ -14,7 +14,7 @@
   },
   "translations": {
     "zh-CN": {
-      "name": "Artifacts",
+      "name": "Artifact 编辑器",
       "description": "在对话旁的面板里预览、编辑 agent 写的 Markdown 和 HTML 文档，并导出成文件分享。"
     }
   },

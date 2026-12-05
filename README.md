@@ -1,4 +1,4 @@
-# Artifacts for Paseo
+# Artifact editor for Paseo
 
 A [Paseo](https://paseo.sh) plugin that gives coding agents Claude-Desktop-style artifacts: the
 reports, documents, and HTML pages an agent writes open in a panel beside the chat, where you can
@@ -120,7 +120,7 @@ runtime ID with `--id`, and enable only one at a time: both add the same agent t
 4. Edit in Source or Split, or ask the agent to revise it. The agent re-reads the file first, so
    your edits are kept.
 5. Export or copy the file to share it. Change the export folder in
-   **Settings → Plugins → Artifacts**.
+   **Settings → Plugins → Artifact editor**.
 
 ## How it works
 

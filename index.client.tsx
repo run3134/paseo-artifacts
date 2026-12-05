@@ -39,7 +39,7 @@ export default function contribute(client: PluginClientContext) {
 
   client.addSettingsScreen({
     id: "artifacts",
-    title: "Artifacts",
+    title: "Artifact editor",
     icon: "FileText",
     Component: SettingsScreen,
   });
