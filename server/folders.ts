@@ -1,5 +1,5 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
@@ -9,6 +9,13 @@ import {
   FOLDER_OFF,
   type FolderState,
 } from "../shared/contracts";
+import {
+  confine,
+  readFileNoFollow,
+  readHeadNoFollow,
+  realFolder,
+  writeFileNoFollow,
+} from "./confined";
 
 export type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -81,14 +88,33 @@ export async function requireFolder(
   return { workspace, absolute: state.absolute };
 }
 
-/** Resolves `path` inside `folder` and rejects anything outside it or not .md/.html. */
-export function resolveInFolder(folder: string, path: string): string {
-  const absolute = isAbsolute(path) ? resolve(path) : resolve(folder, path);
-  if (absolute !== folder && !absolute.startsWith(folder + sep)) {
-    throw new Error(`${path} is outside the artifact folder ${folder}.`);
-  }
-  if (!formatOf(absolute)) throw new Error(`${path} is not a .md or .html file.`);
-  return absolute;
+export interface ResolvedArtifact {
+  /** Real path of the artifact folder. */
+  root: string;
+  /** Real path of the artifact, inside `root`. */
+  real: string;
+  /** `real` relative to `root`, with "/" separators. */
+  path: string;
+  format: ArtifactFormat;
+}
+
+/**
+ * Resolves an artifact path (relative to the folder, or absolute) to a real path inside the
+ * folder, after following every symbolic link. Rejects anything outside the folder and anything
+ * that is not a .md or .html file. With `allowMissing`, the file may not exist yet.
+ */
+export async function resolveArtifact(
+  folder: string,
+  path: string,
+  options: { allowMissing?: boolean } = {},
+): Promise<ResolvedArtifact> {
+  const root = await realFolder(folder);
+  const candidate = isAbsolute(path) ? resolve(path) : resolve(folder, path);
+  if (!formatOf(candidate)) throw new Error(`${path} is not a .md or .html file.`);
+  const real = await confine(root, candidate, options);
+  const format = formatOf(real);
+  if (!format) throw new Error(`${path} is not a .md or .html file.`);
+  return { root, real, path: toRelative(root, real), format };
 }
 
 export function toRelative(folder: string, absolute: string): string {
@@ -99,14 +125,7 @@ export async function readTitle(absolute: string, format: ArtifactFormat): Promi
   const fallback = basename(absolute, extname(absolute));
   let head: string;
   try {
-    const handle = await open(absolute, "r");
-    try {
-      const buffer = Buffer.alloc(TITLE_SCAN_BYTES);
-      const { bytesRead } = await handle.read(buffer, 0, TITLE_SCAN_BYTES, 0);
-      head = buffer.subarray(0, bytesRead).toString("utf8");
-    } finally {
-      await handle.close();
-    }
+    head = await readHeadNoFollow(absolute, TITLE_SCAN_BYTES);
   } catch {
     return fallback;
   }
@@ -125,7 +144,12 @@ export function extractTitle(text: string, format: ArtifactFormat): string | nul
   return title || null;
 }
 
+/**
+ * Regular .md and .html files in the folder, newest first. Symbolic links, to files or folders,
+ * are skipped, so the list never reaches outside the folder.
+ */
 export async function listArtifacts(folder: string): Promise<Artifact[]> {
+  const root = await realFolder(folder);
   const found: Artifact[] = [];
   async function walk(dir: string, depth: number) {
     let entries;
@@ -145,7 +169,7 @@ export async function listArtifacts(folder: string): Promise<Artifact[]> {
       if (!entry.isFile() || !format) continue;
       const info = await stat(absolute);
       found.push({
-        path: toRelative(folder, absolute),
+        path: toRelative(root, absolute),
         title: await readTitle(absolute, format),
         format,
         modifiedMs: info.mtimeMs,
@@ -153,22 +177,23 @@ export async function listArtifacts(folder: string): Promise<Artifact[]> {
       });
     }
   }
-  await walk(folder, 0);
+  await walk(root, 0);
   return found.sort((a, b) => b.modifiedMs - a.modifiedMs);
 }
 
-export async function readArtifact(absolute: string) {
-  const [text, info] = await Promise.all([readFile(absolute, "utf8"), stat(absolute)]);
-  return { text, modifiedMs: info.mtimeMs };
+/** Reads an artifact. `real` must come from `resolveArtifact`. */
+export async function readArtifact(real: string) {
+  const { bytes, mtimeMs } = await readFileNoFollow(real);
+  return { text: bytes.toString("utf8"), modifiedMs: mtimeMs };
 }
 
-export async function writeArtifact(absolute: string, text: string, baseModifiedMs: number | null) {
+/** Writes an artifact unless it changed since `baseModifiedMs`. `real` must come from `resolveArtifact`. */
+export async function writeArtifact(real: string, text: string, baseModifiedMs: number | null) {
   if (baseModifiedMs !== null) {
-    const info = await stat(absolute).catch(() => null);
+    const info = await stat(real).catch(() => null);
     if (!info) return { status: "deleted" as const };
     if (Math.abs(info.mtimeMs - baseModifiedMs) > 1) return { status: "conflict" as const };
   }
-  await writeFile(absolute, text, "utf8");
-  const info = await stat(absolute);
-  return { status: "saved" as const, modifiedMs: info.mtimeMs };
+  const modifiedMs = await writeFileNoFollow(real, text);
+  return { status: "saved" as const, modifiedMs };
 }

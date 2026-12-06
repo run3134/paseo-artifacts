@@ -18,7 +18,7 @@ import {
   listArtifacts,
   readArtifact,
   requireFolder,
-  resolveInFolder,
+  resolveArtifact,
   setFolder,
   writeArtifact,
   type PaseoApi,
@@ -28,11 +28,14 @@ export default function contribute(server: PluginServerContext) {
   const events = new ArtifactEvents();
   const settings = server.registerSettings(settingsDefinition);
 
-  /** Resolves an artifact path and keeps the folder watched while clients use it. */
-  async function locate(paseo: PaseoApi, workspaceId: string, path: string) {
+  /**
+   * Resolves an artifact path to a real path inside the workspace's folder (symbolic links
+   * resolved) and keeps the folder watched while clients use it.
+   */
+  async function locate(paseo: PaseoApi, workspaceId: string, path: string, allowMissing = false) {
     const { absolute: folder } = await requireFolder(paseo, workspaceId);
     events.watchFolder(workspaceId, folder);
-    return resolveInFolder(folder, path);
+    return resolveArtifact(folder, path, { allowMissing });
   }
 
   server.handle(eventsSubscription, (_input, { push, signal }) => {
@@ -58,18 +61,18 @@ export default function contribute(server: PluginServerContext) {
   });
 
   server.handle(readRpc, async ({ workspaceId, path }, { paseo }) =>
-    readArtifact(await locate(paseo, workspaceId, path)),
+    readArtifact((await locate(paseo, workspaceId, path)).real),
   );
 
   server.handle(writeRpc, async ({ workspaceId, path, text, baseModifiedMs }, { paseo }) =>
-    writeArtifact(await locate(paseo, workspaceId, path), text, baseModifiedMs),
+    writeArtifact((await locate(paseo, workspaceId, path, true)).real, text, baseModifiedMs),
   );
 
   server.handle(exportRpc, async ({ workspaceId, path, as }, { paseo }) => {
-    const absolute = await locate(paseo, workspaceId, path);
+    const artifact = await locate(paseo, workspaceId, path);
     const state = await settings.read();
     const exportDir = state.status === "ready" ? state.values.exportDir : "~/Downloads";
-    return { exportPath: await exportArtifact(absolute, as, exportDir) };
+    return { exportPath: await exportArtifact(artifact, as, exportDir) };
   });
 
   server.handle(shareRpc, async ({ workspaceId, path, action, as }, { paseo }) => ({

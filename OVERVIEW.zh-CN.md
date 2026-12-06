@@ -21,6 +21,7 @@ Artifact 编辑器会把 agent 写的文档显示在对话旁边的面板里，�
 - 在开启了 artifact 或者还没设置目录的 workspace 里，agent 会多收到一段说明和两个工具：`show_artifact` 和 `set_artifact_folder`。说明里包含 artifact 目录的路径，工具的返回结果包含 artifact 的标题和路径。和对话的其他内容一样，这些信息会发送给 agent 所用的模型服务商。只有当 agent 用自己的文件工具读写 artifact 时，artifact 的内容才会发送给服务商。
 - 目录设置保存在 workspace 的元数据里。
 - 插件只读写每个 workspace 的 artifact 目录里的 `.md` 和 `.html` 文件，把导出的文件写到导出目录；Copy file 和 Open in browser 会在系统临时目录里写一份临时副本。
+- 所有路径都在解析符号链接之后再检查，所以 artifact 目录里的链接无法指向目录外的文件。导出或复制的 HTML 只会内嵌 artifact 目录里的图片；指向其他位置的引用保持原样，那些文件不会被读取。导出时不会覆盖已有文件，也不会通过链接写到别处。
 - 在 macOS 上，插件会运行 `open` 来在 Finder 里显示导出的文件、在浏览器里打开页面，并运行 `osascript` 把文件放到剪贴板。这两项都需要 daemon 运行在 macOS 上。
 - 插件本身不发起任何网络请求。
 

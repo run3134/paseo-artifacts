@@ -1,10 +1,17 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import { marked } from "marked";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import type { ArtifactFormat } from "../shared/contracts";
-import { expandHome, extractTitle, formatOf } from "./folders";
+import {
+  assertPrivateDir,
+  confine,
+  createExclusive,
+  readFileNoFollow,
+  replaceExclusive,
+} from "./confined";
+import { expandHome, extractTitle, type ResolvedArtifact } from "./folders";
 
 const IMAGE_TYPES: Record<string, string> = {
   ".png": "image/png",
@@ -14,6 +21,9 @@ const IMAGE_TYPES: Record<string, string> = {
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
 };
+
+/** Images larger than this stay as references instead of being embedded. */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 const STYLE = `
 :root { color-scheme: light dark; }
@@ -48,21 +58,27 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
-/** Replaces local `<img src>` references with data URIs so one file carries everything. */
-async function inlineImages(html: string, baseDir: string): Promise<string> {
+/**
+ * Replaces local `<img src>` references with data URIs so one file carries everything. Only
+ * images inside the artifact folder `root` (a real path) are embedded, after resolving symbolic
+ * links; any other reference is left as it is and its file is never read.
+ */
+async function inlineImages(html: string, baseDir: string, root: string): Promise<string> {
   const pattern = /(<img\b[^>]*?\bsrc=)(["'])([^"']+)\2/gi;
   const replacements = new Map<string, string>();
   for (const match of html.matchAll(pattern)) {
     const src = match[3];
     if (replacements.has(src) || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(src)) continue;
-    const type = IMAGE_TYPES[extname(src.split(/[?#]/)[0]).toLowerCase()];
-    if (!type) continue;
     try {
       const file = decodeURIComponent(src.split(/[?#]/)[0]);
-      const bytes = await readFile(isAbsolute(file) ? file : resolve(baseDir, file));
+      const type = IMAGE_TYPES[extname(file).toLowerCase()];
+      if (!type) continue;
+      const real = await confine(root, isAbsolute(file) ? resolve(file) : resolve(baseDir, file));
+      if (IMAGE_TYPES[extname(real).toLowerCase()] !== type) continue;
+      const { bytes } = await readFileNoFollow(real, MAX_IMAGE_BYTES);
       replacements.set(src, `data:${type};base64,${bytes.toString("base64")}`);
     } catch {
-      // Leave references that cannot be read as they are.
+      // Outside the folder, missing, unreadable, or too large: leave the reference as it is.
     }
   }
   if (replacements.size === 0) return html;
@@ -72,7 +88,12 @@ async function inlineImages(html: string, baseDir: string): Promise<string> {
   });
 }
 
-export async function markdownToHtml(text: string, title: string, baseDir: string): Promise<string> {
+export async function markdownToHtml(
+  text: string,
+  title: string,
+  baseDir: string,
+  root: string,
+): Promise<string> {
   const body = marked.parse(text, { async: false, gfm: true });
   const html = `<!doctype html>
 <html lang="zh-CN">
@@ -89,50 +110,61 @@ ${body}
 </body>
 </html>
 `;
-  return inlineImages(html, baseDir);
+  return inlineImages(html, baseDir, root);
 }
 
 /** The artifact's content converted to `as`. Only md→md, md→html, and html→html are supported. */
-export async function render(absolute: string, as: ArtifactFormat): Promise<string> {
-  const format = formatOf(absolute);
-  const text = await readFile(absolute, "utf8");
-  if (format === as) return as === "html" ? inlineImages(text, dirname(absolute)) : text;
+export async function render(artifact: ResolvedArtifact, as: ArtifactFormat): Promise<string> {
+  const { real, root, format } = artifact;
+  const text = (await readFileNoFollow(real)).bytes.toString("utf8");
+  if (format === as) return as === "html" ? inlineImages(text, dirname(real), root) : text;
   if (format === "md" && as === "html") {
-    const title = extractTitle(text, "md") ?? basename(absolute, extname(absolute));
-    return markdownToHtml(text, title, dirname(absolute));
+    const title = extractTitle(text, "md") ?? basename(real, extname(real));
+    return markdownToHtml(text, title, dirname(real), root);
   }
   throw new Error("HTML artifacts can only be exported as HTML.");
 }
 
-async function exists(path: string): Promise<boolean> {
-  return access(path).then(
-    () => true,
-    () => false,
-  );
+function isExists(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === "EEXIST";
 }
 
-/** `dir/name.ext`, or `dir/name (n).ext` when that is taken. Never overwrites. */
-async function freePath(dir: string, name: string, ext: string): Promise<string> {
-  let candidate = join(dir, `${name}.${ext}`);
-  for (let n = 1; await exists(candidate); n++) candidate = join(dir, `${name} (${n}).${ext}`);
-  return candidate;
+/**
+ * Writes `dir/name.ext`, or `dir/name (n).ext` when that is taken. Creates the file exclusively,
+ * so it never overwrites a file and never follows a symbolic link already at that path.
+ */
+async function writeNewFile(dir: string, name: string, ext: string, text: string): Promise<string> {
+  for (let n = 0; n < 1000; n++) {
+    const target = join(dir, n === 0 ? `${name}.${ext}` : `${name} (${n}).${ext}`);
+    try {
+      await createExclusive(target, text);
+      return target;
+    } catch (error) {
+      if (!isExists(error)) throw error;
+    }
+  }
+  throw new Error(`Too many files named ${name} in ${dir}.`);
 }
 
-export async function exportArtifact(absolute: string, as: ArtifactFormat, exportDir: string) {
+export async function exportArtifact(artifact: ResolvedArtifact, as: ArtifactFormat, exportDir: string) {
   const dir = resolve(expandHome(exportDir));
   await mkdir(dir, { recursive: true });
-  const target = await freePath(dir, basename(absolute, extname(absolute)), as);
-  await writeFile(target, await render(absolute, as), "utf8");
+  const name = basename(artifact.real, extname(artifact.real));
+  const target = await writeNewFile(dir, name, as, await render(artifact, as));
   if (process.platform === "darwin") await execCommand("open", ["-R", target]).catch(() => {});
   return target;
 }
 
-/** Writes the converted file to a temp folder, replacing an earlier copy of the same name. */
-async function tempCopy(absolute: string, as: ArtifactFormat): Promise<string> {
+/**
+ * Writes the converted file to this user's private temp folder, replacing an earlier copy of the
+ * same name. A symbolic link at that path is removed, never followed.
+ */
+async function tempCopy(artifact: ResolvedArtifact, as: ArtifactFormat): Promise<string> {
   const dir = join(tmpdir(), "paseo-artifacts");
-  await mkdir(dir, { recursive: true });
-  const target = join(dir, `${basename(absolute, extname(absolute))}.${as}`);
-  await writeFile(target, await render(absolute, as), "utf8");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await assertPrivateDir(dir);
+  const target = join(dir, `${basename(artifact.real, extname(artifact.real))}.${as}`);
+  await replaceExclusive(target, await render(artifact, as));
   return target;
 }
 
@@ -141,7 +173,7 @@ function appleScriptString(text: string): string {
 }
 
 export async function shareArtifact(
-  absolute: string,
+  artifact: ResolvedArtifact,
   action: "copyFile" | "openBrowser",
   as: ArtifactFormat,
 ): Promise<string> {
@@ -149,14 +181,14 @@ export async function shareArtifact(
     throw new Error("Copy file and Open in browser need a macOS daemon. Use Export instead.");
   }
   if (action === "copyFile") {
-    const file = await tempCopy(absolute, as);
+    const file = await tempCopy(artifact, as);
     await execCommand("osascript", [
       "-e",
       `set the clipboard to (POSIX file ${appleScriptString(file)})`,
     ]);
     return `Copied ${basename(file)}. Paste it into a chat or an email.`;
   }
-  const file = formatOf(absolute) === "html" ? absolute : await tempCopy(absolute, "html");
+  const file = artifact.format === "html" ? artifact.real : await tempCopy(artifact, "html");
   await execCommand("open", [file]);
   return `Opened ${basename(file)} in your browser.`;
 }

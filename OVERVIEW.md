@@ -21,6 +21,7 @@ On desktop and web you can edit a Markdown artifact directly in its formatted Pr
 - Agents in workspaces with artifacts on, or not yet configured, receive extra instructions and two tools: `show_artifact` and `set_artifact_folder`. The instructions include the artifact folder path, and tool results contain the artifact's title and path. Like the rest of the conversation, these reach the agent's provider. Artifact contents reach the provider only when the agent reads or writes them with its own file tools.
 - The folder choice is stored as metadata on the workspace.
 - The plugin reads and writes only `.md` and `.html` files inside each workspace's artifact folder, writes exports to the export folder, and writes temporary copies for Copy file and Open in browser to the system temporary folder.
+- Paths are checked after resolving symbolic links, so a link inside the artifact folder cannot lead to a file outside it. Exported and copied HTML embeds only images that are inside the artifact folder; references to anything else are left as links and those files are never read. Exports never overwrite an existing file or write through a link.
 - On macOS it runs `open` to reveal exports and open pages in the browser, and `osascript` to put a file on the clipboard. Both need the daemon to run on macOS.
 - The plugin makes no network requests.
 

@@ -129,6 +129,7 @@ runtime ID with `--id`, and enable only one at a time: both add the same agent t
 | Agent tools and instructions | `server/agent.ts` | Added to each interactive agent through the `agent.open.before` hook, unless the workspace has artifacts off |
 | Folder setting | `server/folders.ts` | Stored as the `artifacts.folder` workspace metadata key: a path, `off`, or absent |
 | File access | `server/folders.ts` | Lists, reads, and writes only `.md` and `.html` files inside the folder, with a modified-time check for conflicts |
+| Folder confinement | `server/confined.ts` | Resolves every artifact and export-image path with `realpath` and requires it inside the folder's real path; opens files with `O_NOFOLLOW`; export and temp writes never overwrite or follow a link |
 | Change events | `server/events.ts` | Watches each folder and pushes `show`, `changed`, and `folder` events to clients |
 | Export and share | `server/export.ts` | Markdown to HTML with `marked`, image inlining, clipboard and browser through `osascript` and `open` |
 | Panel | `client/artifacts-panel.tsx` | Tabs, picker, preview, editor, toolbar |

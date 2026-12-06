@@ -1,7 +1,6 @@
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
-import { isAbsolute, resolve, sep } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
   FOLDER_OFF,
@@ -11,20 +10,16 @@ import {
   type TimelineData,
 } from "../shared/contracts";
 import type { ArtifactEvents } from "./events";
+import { MissingFileError } from "./confined";
 import {
   folderState,
-  formatOf,
   getWorkspace,
+  type ResolvedArtifact,
   readTitle,
   requireFolder,
-  resolveInFolder,
+  resolveArtifact,
   setFolder,
-  toRelative,
 } from "./folders";
-
-function inside(folder: string, path: string): boolean {
-  return path === folder || path.startsWith(folder + sep);
-}
 
 function describeFolder(state: FolderState): string {
   if (state.status === "on") return `The artifact folder is now \`${state.absolute}\`.`;
@@ -70,16 +65,26 @@ export function registerAgentIntegration(server: PluginServerContext, events: Ar
           text: `${message} Ask the user which folder to use (suggest \`artifacts/\`), then call set_artifact_folder with their answer.`,
         };
       }
-      const fromCwd = isAbsolute(path) ? resolve(path) : resolve(agent.cwd, path);
-      const absolute = resolveInFolder(folder, inside(folder, fromCwd) ? fromCwd : path);
-      try {
-        await access(absolute);
-      } catch {
-        return { isError: true, text: `${absolute} does not exist. Write the file first.` };
+      // A relative path may be relative to the workspace or to the artifact folder.
+      const candidates = isAbsolute(path) ? [resolve(path)] : [resolve(agent.cwd, path), path];
+      let artifact: ResolvedArtifact | null = null;
+      let failure: unknown = null;
+      for (const candidate of candidates) {
+        try {
+          artifact = await resolveArtifact(folder, candidate);
+          break;
+        } catch (error) {
+          if (failure === null || !(error instanceof MissingFileError)) failure = error;
+        }
       }
-      const format = formatOf(absolute)!;
-      const relativePath = toRelative(folder, absolute);
-      const title = await readTitle(absolute, format);
+      if (!artifact) {
+        if (failure instanceof MissingFileError) {
+          return { isError: true, text: `${path} does not exist in ${folder}. Write the file first.` };
+        }
+        return { isError: true, text: failure instanceof Error ? failure.message : String(failure) };
+      }
+      const { real, format, path: relativePath } = artifact;
+      const title = await readTitle(real, format);
       events.emit({
         type: "show",
         workspaceId: agent.workspaceId,
