@@ -10,7 +10,7 @@ import {
   type TimelineData,
 } from "../shared/contracts";
 import type { ArtifactEvents } from "./events";
-import { MissingFileError } from "./confined";
+import { MissingFileError, OutsideFolderError } from "./confined";
 import {
   folderState,
   getWorkspace,
@@ -34,24 +34,25 @@ When you produce a standalone deliverable that the user will read, edit, or shar
 - Markdown (\`.md\`) by default. Self-contained HTML (\`.html\`, inline CSS and JS, no other local files) for visual pages.
 - A short kebab-case file name, for example \`q4-revenue-report.md\`.
 Then call \`show_artifact\` with its path to open it beside the chat. In chat, give a short summary instead of repeating the content.
-To revise an artifact, read the file again first (the user may have edited it in the panel), edit that same file, then call \`show_artifact\` again.`;
+To revise an artifact, read the file again first (the user may have edited it in the panel), edit that same file, then call \`show_artifact\` again.
+PDF files (\`.pdf\`) in the folder open read-only in the same panel. To show the user a PDF (one you generated, or one they asked to see), it must be inside the folder: copy a PDF from elsewhere into the folder with your normal tools, keeping its file name, then call \`show_artifact\` with the copy's path.`;
 }
 
 const UNSET_PROMPT = `## Artifacts
 Paseo can show standalone deliverables (reports, documents, plans, HTML pages) in an Artifacts panel beside the chat, but this workspace has no artifact folder yet.
 Before you create your first artifact, ask the user which folder to use (suggest \`artifacts/\`), or whether they want artifacts off for this workspace. Only after the user answers, call \`set_artifact_folder\` with their answer: a path relative to the workspace, an absolute path, or \`off\`. Never call it without the user's explicit answer.
-Once a folder is set, write the artifact there with your normal file tools (\`.md\` by default, self-contained \`.html\` for visual pages) and call \`show_artifact\` with its path.`;
+Once a folder is set, write the artifact there with your normal file tools (\`.md\` by default, self-contained \`.html\` for visual pages) and call \`show_artifact\` with its path. PDFs can be shown the same way, read-only, after you copy them into the folder.`;
 
 export function registerAgentIntegration(server: PluginServerContext, events: ArtifactEvents) {
   const showArtifact = defineAgentTool({
     name: "show_artifact",
     title: "Show artifact",
     description:
-      "Open a Markdown or HTML artifact in the Artifacts panel beside the chat. Write or edit the file first with your file tools; it must be inside this workspace's artifact folder.",
+      "Open a Markdown, HTML, or PDF artifact in the Artifacts panel beside the chat. Write or edit the file first with your file tools (copy a PDF in); it must be inside this workspace's artifact folder. PDFs are shown read-only.",
     input: z.object({
       path: z
         .string()
-        .describe("Path of the .md or .html file: absolute, relative to the workspace, or relative to the artifact folder."),
+        .describe("Path of the .md, .html, or .pdf file: absolute, relative to the workspace, or relative to the artifact folder."),
     }),
     async execute({ path }, { agent, paseo }) {
       if (!agent.workspaceId) throw new Error("This agent is not in a workspace.");
@@ -79,7 +80,16 @@ export function registerAgentIntegration(server: PluginServerContext, events: Ar
       }
       if (!artifact) {
         if (failure instanceof MissingFileError) {
-          return { isError: true, text: `${path} does not exist in ${folder}. Write the file first.` };
+          return {
+            isError: true,
+            text: `${path} does not exist in ${folder}. Write the file there first (copy a PDF into the folder).`,
+          };
+        }
+        if (failure instanceof OutsideFolderError) {
+          return {
+            isError: true,
+            text: `${failure.message} Copy the file into ${folder} first, then call show_artifact with the copy's path.`,
+          };
         }
         return { isError: true, text: failure instanceof Error ? failure.message : String(failure) };
       }

@@ -22,7 +22,10 @@ import {
   listRpc,
   setFolderRpc,
   shareRpc,
+  type TextFormat,
 } from "../shared/contracts";
+import { formatIcon } from "./format-icon";
+import { ArtifactPdfView } from "./pdf";
 import { consumeRequest, useChangeTick, useRequestSeq } from "./store";
 import { type Segment, splitTasks, toggleTask } from "./tasks";
 import { type ArtifactDoc, useArtifactDoc } from "./use-artifact-doc";
@@ -258,7 +261,7 @@ function FolderSetup(props: {
       </Text>
       <Text style={styles.muted}>
         A path relative to the workspace, or an absolute path. Agents write Markdown and HTML
-        artifacts there, and they open in this panel.
+        artifacts there, and they open in this panel. PDFs placed there open read-only.
       </Text>
       <View style={styles.row}>
         <TextInput
@@ -296,7 +299,7 @@ function FolderSetup(props: {
   );
 }
 
-function SourceEditor({ doc, format, theme }: { doc: ArtifactDoc; format: ArtifactFormat; theme: Theme }) {
+function SourceEditor({ doc, format, theme }: { doc: ArtifactDoc; format: TextFormat; theme: Theme }) {
   const parent = useRef<View>(null);
   const editor = useRef<SourceEditorHandle | null>(null);
   const editRef = useRef(doc.edit);
@@ -464,7 +467,7 @@ function RichPreview(props: { doc: ArtifactDoc; styles: Styles; theme: Theme }) 
 
 function Preview(props: {
   doc: ArtifactDoc;
-  format: ArtifactFormat;
+  format: TextFormat;
   styles: Styles;
   theme: Theme;
   editable: boolean;
@@ -480,6 +483,7 @@ function Toolbar(props: {
   theme: Theme;
   workspaceId: string;
   artifact: Artifact;
+  /** Unused for a PDF, which has no text. */
   doc: ArtifactDoc;
   canShare: boolean;
 }) {
@@ -498,6 +502,23 @@ function Toolbar(props: {
   const doShare = (action: "copyFile" | "openBrowser", as: ArtifactFormat) =>
     run.mutate(async () => (await share({ ...input, action, as })).message);
   const disabled = run.isPending;
+  if (artifact.format === "pdf") {
+    // Read-only: no conversions and no text to copy.
+    return (
+      <View style={styles.bar}>
+        <Button styles={styles} theme={theme} icon="Download" label="Export .pdf"
+          disabled={disabled} onPress={() => doExport("pdf")} />
+        {props.canShare ? (
+          <>
+            <Button styles={styles} theme={theme} icon="Paperclip" label="Copy file"
+              disabled={disabled} onPress={() => doShare("copyFile", "pdf")} />
+            <Button styles={styles} theme={theme} icon="ExternalLink" label="Open in default app"
+              disabled={disabled} onPress={() => doShare("openBrowser", "pdf")} />
+          </>
+        ) : null}
+      </View>
+    );
+  }
   const isMd = artifact.format === "md";
   return (
     <View style={styles.bar}>
@@ -571,7 +592,7 @@ function Picker(props: {
             style={styles.pickerRow}
           >
             <Icon
-              name={a.format === "html" ? "FileCode" : "FileText"}
+              name={formatIcon(a.format)}
               size={18}
               color={theme.colors.foregroundMuted}
             />
@@ -687,9 +708,11 @@ export function ArtifactsPanel(props: PluginWorkspacePanelProps) {
   const selected = (tabState.active && byPath.get(tabState.active)) || null;
   // A just-shown artifact can be missing until the list refreshes.
   const waitingForActive = !selected && tabState.active !== null && query.isFetching;
-  const doc = useArtifactDoc(workspaceId, selected?.path ?? null, tab);
+  const isPdf = selected?.format === "pdf";
+  // PDFs are read through their own RPC as bytes; the text document stays empty for them.
+  const doc = useArtifactDoc(workspaceId, selected && !isPdf ? selected.path : null, tab);
 
-  const view: View_ = !isWeb && tabState.view === "split" ? "preview" : tabState.view;
+  const view: View_ = isPdf || (!isWeb && tabState.view === "split") ? "preview" : tabState.view;
   const setView = (next: View_) => setTabState({ ...tabState, view: next });
   const select = (path: string) => {
     setTabState({ ...tabState, active: path });
@@ -759,7 +782,7 @@ export function ArtifactsPanel(props: PluginWorkspacePanelProps) {
             onPress={() => setPicking(true)}
           />
         ) : null}
-        {selected && !showPicker ? (
+        {selected && !showPicker && !isPdf ? (
           <View style={styles.segment}>
             {views.map((v) => (
               <Pressable
@@ -815,6 +838,18 @@ export function ArtifactsPanel(props: PluginWorkspacePanelProps) {
           onPick={pick}
           onCancel={picking && selected ? () => setPicking(false) : undefined}
         />
+      ) : selected?.format === "pdf" ? (
+        <View style={styles.body}>
+          <View style={styles.pane}>
+            <ArtifactPdfView
+              key={selected.path}
+              hostId={host.id}
+              workspaceId={workspaceId}
+              artifact={selected}
+              theme={theme}
+            />
+          </View>
+        </View>
       ) : !selected || doc.status === "loading" || doc.status === "idle" ? (
         <Loading />
       ) : (

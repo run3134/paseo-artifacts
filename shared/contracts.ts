@@ -8,8 +8,13 @@ export const PANEL_ID = "artifacts";
 export const TIMELINE_KIND = "artifact";
 export const TIMELINE_VERSION = 1;
 
-export const formatSchema = z.enum(["md", "html"]);
+/** Markdown and HTML are editable text; PDF is shown read-only. */
+export const formatSchema = z.enum(["md", "html", "pdf"]);
 export type ArtifactFormat = z.infer<typeof formatSchema>;
+export type TextFormat = Exclude<ArtifactFormat, "pdf">;
+
+/** PDFs larger than this are not sent to the panel; open them in the default app instead. */
+export const MAX_PDF_BYTES = 90 * 1024 * 1024;
 
 export const artifactSchema = z.object({
   /** Path relative to the artifact folder, with "/" separators. */
@@ -44,12 +49,21 @@ export const setFolderRpc = defineRpc({
   output: folderStateSchema,
 });
 
+/** Reads a Markdown or HTML artifact as text. */
 export const readRpc = defineRpc({
   name: "artifacts.read",
   input: artifactInput,
   output: z.object({ text: z.string(), modifiedMs: z.number() }),
 });
 
+/** Reads a PDF artifact's bytes, sent as binary. */
+export const readBytesRpc = defineRpc({
+  name: "artifacts.read-bytes",
+  input: artifactInput,
+  output: z.instanceof(Uint8Array),
+});
+
+/** Writes a Markdown or HTML artifact. PDFs are read-only. */
 export const writeRpc = defineRpc({
   name: "artifacts.write",
   /** `baseModifiedMs` is the version the edit started from; null writes regardless. */

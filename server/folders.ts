@@ -8,9 +8,11 @@ import {
   FOLDER_KEY,
   FOLDER_OFF,
   type FolderState,
+  MAX_PDF_BYTES,
 } from "../shared/contracts";
 import {
   confine,
+  FileTooLargeError,
   readFileNoFollow,
   readHeadNoFollow,
   realFolder,
@@ -24,6 +26,7 @@ const EXTENSIONS: Record<string, ArtifactFormat> = {
   ".markdown": "md",
   ".html": "html",
   ".htm": "html",
+  ".pdf": "pdf",
 };
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
 const MAX_DEPTH = 3;
@@ -38,6 +41,8 @@ export function expandHome(path: string): string {
 export function formatOf(path: string): ArtifactFormat | null {
   return EXTENSIONS[extname(path).toLowerCase()] ?? null;
 }
+
+const NOT_ARTIFACT = "is not a .md, .html, or .pdf file.";
 
 export interface WorkspaceInfo {
   id: string;
@@ -101,7 +106,7 @@ export interface ResolvedArtifact {
 /**
  * Resolves an artifact path (relative to the folder, or absolute) to a real path inside the
  * folder, after following every symbolic link. Rejects anything outside the folder and anything
- * that is not a .md or .html file. With `allowMissing`, the file may not exist yet.
+ * that is not a .md, .html, or .pdf file. With `allowMissing`, the file may not exist yet.
  */
 export async function resolveArtifact(
   folder: string,
@@ -110,10 +115,10 @@ export async function resolveArtifact(
 ): Promise<ResolvedArtifact> {
   const root = await realFolder(folder);
   const candidate = isAbsolute(path) ? resolve(path) : resolve(folder, path);
-  if (!formatOf(candidate)) throw new Error(`${path} is not a .md or .html file.`);
+  if (!formatOf(candidate)) throw new Error(`${path} ${NOT_ARTIFACT}`);
   const real = await confine(root, candidate, options);
   const format = formatOf(real);
-  if (!format) throw new Error(`${path} is not a .md or .html file.`);
+  if (!format) throw new Error(`${path} ${NOT_ARTIFACT}`);
   return { root, real, path: toRelative(root, real), format };
 }
 
@@ -123,6 +128,8 @@ export function toRelative(folder: string, absolute: string): string {
 
 export async function readTitle(absolute: string, format: ArtifactFormat): Promise<string> {
   const fallback = basename(absolute, extname(absolute));
+  // A PDF's own title is often missing or compressed; its file name is what the user knows.
+  if (format === "pdf") return fallback;
   let head: string;
   try {
     head = await readHeadNoFollow(absolute, TITLE_SCAN_BYTES);
@@ -133,6 +140,7 @@ export async function readTitle(absolute: string, format: ArtifactFormat): Promi
 }
 
 export function extractTitle(text: string, format: ArtifactFormat): string | null {
+  if (format === "pdf") return null;
   if (format === "md") {
     const match = /^#\s+(.+?)\s*#*\s*$/m.exec(text);
     return match ? match[1].trim() : null;
@@ -181,14 +189,32 @@ export async function listArtifacts(folder: string): Promise<Artifact[]> {
   return found.sort((a, b) => b.modifiedMs - a.modifiedMs);
 }
 
-/** Reads an artifact. `real` must come from `resolveArtifact`. */
-export async function readArtifact(real: string) {
-  const { bytes, mtimeMs } = await readFileNoFollow(real);
+/** Reads a Markdown or HTML artifact as text. */
+export async function readArtifact(artifact: ResolvedArtifact) {
+  if (artifact.format === "pdf") throw new Error(`${artifact.path} is a PDF; read it as bytes.`);
+  const { bytes, mtimeMs } = await readFileNoFollow(artifact.real);
   return { text: bytes.toString("utf8"), modifiedMs: mtimeMs };
 }
 
-/** Writes an artifact unless it changed since `baseModifiedMs`. `real` must come from `resolveArtifact`. */
-export async function writeArtifact(real: string, text: string, baseModifiedMs: number | null) {
+/** Reads a PDF artifact's bytes, up to `MAX_PDF_BYTES`. */
+export async function readArtifactBytes(artifact: ResolvedArtifact): Promise<Uint8Array> {
+  if (artifact.format !== "pdf") throw new Error(`${artifact.path} is not a PDF.`);
+  try {
+    return (await readFileNoFollow(artifact.real, MAX_PDF_BYTES)).bytes;
+  } catch (error) {
+    if (error instanceof FileTooLargeError) {
+      throw new Error(
+        `${artifact.path} is larger than ${MAX_PDF_BYTES / 1024 / 1024} MB. Open it in the default app instead.`,
+      );
+    }
+    throw error;
+  }
+}
+
+/** Writes a Markdown or HTML artifact unless it changed since `baseModifiedMs`. PDFs are read-only. */
+export async function writeArtifact(artifact: ResolvedArtifact, text: string, baseModifiedMs: number | null) {
+  if (artifact.format === "pdf") throw new Error(`${artifact.path} is a PDF; PDF artifacts are read-only.`);
+  const { real } = artifact;
   if (baseModifiedMs !== null) {
     const info = await stat(real).catch(() => null);
     if (!info) return { status: "deleted" as const };

@@ -8,6 +8,7 @@ import {
 } from "./shared/contracts";
 import { ArtifactCard } from "./client/artifact-card";
 import { ArtifactsPanel } from "./client/artifacts-panel";
+import { PdfFilePanel } from "./client/pdf";
 import { SettingsScreen } from "./client/settings-screen";
 import { markChanged, resetStore, setPanelOpener, showArtifact } from "./client/store";
 
@@ -17,6 +18,15 @@ export default function contribute(client: PluginClientContext) {
     title: "Artifacts",
     icon: "FileText",
     Component: ArtifactsPanel,
+  });
+
+  // Any .pdf opened from Files; Paseo has no built-in PDF panel.
+  client.addFilePanel({
+    id: "pdf",
+    title: "PDF",
+    icon: "FileType",
+    files: { extensions: ["pdf"] },
+    Component: PdfFilePanel,
   });
 
   client.addTimelineRenderer({

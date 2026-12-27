@@ -6,6 +6,7 @@ preview them, edit them, and export them as files to share.
 
 An artifact is a plain `.md` or `.html` file in a folder you choose for each workspace. There is no
 database and no hosting: the files are the source of truth, and sharing means sending the file.
+PDFs in the folder open in the same panel, read-only.
 
 ![The Artifacts panel editing a Markdown release plan](assets/screenshot-preview.png)
 
@@ -32,6 +33,11 @@ database and no hosting: the files are the source of truth, and sharing means se
 - **Export and share.** Export a `.md` file, or a self-contained `.html` file with styles and local
   images inlined, to an export folder (default `~/Downloads`). Copy file puts the file on the
   clipboard so you can paste it into a chat or an email. Open in browser opens the HTML version.
+- **PDF viewing.** `.pdf` files in the artifact folder are listed and shown read-only in the
+  browser's PDF viewer, and reload when the file changes. Export and Copy file pass the PDF on as
+  it is; Open in default app opens it in your PDF app. To show a PDF from elsewhere, the agent copies
+  it into the folder first. The plugin also registers a **PDF** file panel, so any `.pdf` opened
+  from Files shows inline.
 
 ## Requirements
 
@@ -40,6 +46,9 @@ database and no hosting: the files are the source of truth, and sharing means se
 - Editing needs Paseo Desktop or the web app. On iOS and Android the panel is read-only, except
   for task checkboxes.
 - HTML artifacts are edited as source; their preview runs without scripts.
+- PDFs are read-only. The Artifacts panel shows them in Paseo Desktop and the web app; the Files
+  PDF panel also shows them on iOS. Android cannot show a PDF inline. PDFs over 90 MB open only in
+  the default app.
 - Copy file and Open in browser need the daemon to run on macOS.
 
 ## Install
@@ -128,7 +137,7 @@ runtime ID with `--id`, and enable only one at a time: both add the same agent t
 | --- | --- | --- |
 | Agent tools and instructions | `server/agent.ts` | Added to each interactive agent through the `agent.open.before` hook, unless the workspace has artifacts off |
 | Folder setting | `server/folders.ts` | Stored as the `artifacts.folder` workspace metadata key: a path, `off`, or absent |
-| File access | `server/folders.ts` | Lists, reads, and writes only `.md` and `.html` files inside the folder, with a modified-time check for conflicts |
+| File access | `server/folders.ts` | Lists, reads, and writes only `.md` and `.html` files inside the folder, with a modified-time check for conflicts; lists and reads `.pdf` files as bytes (`artifacts.read-bytes`, binary RPC) and never writes them |
 | Folder confinement | `server/confined.ts` | Resolves every artifact and export-image path with `realpath` and requires it inside the folder's real path; opens files with `O_NOFOLLOW`; export and temp writes never overwrite or follow a link |
 | Change events | `server/events.ts` | Watches each folder and pushes `show`, `changed`, and `folder` events to clients |
 | Export and share | `server/export.ts` | Markdown to HTML with `marked`, image inlining, clipboard and browser through `osascript` and `open` |
@@ -138,6 +147,7 @@ runtime ID with `--id`, and enable only one at a time: both add the same agent t
 | Milkdown entry | `client/milkdown.ts` | Milkdown is ESM-only, so `web.ts` requires this shim lazily on the web |
 | Minimal rewrites | `client/markdown-merge.ts` | Aligns the editor's Markdown with the original by block and by line, keeps untouched text, and falls back to the editor's output unless both mean the same |
 | Chat card | `client/artifact-card.tsx` | Timeline row left by `show_artifact` |
+| PDF views | `client/pdf.tsx` | PDF artifacts as a blob URL in `DocumentFrame`, and the Files PDF panel through `useFileUrl` |
 
 ## Development
 

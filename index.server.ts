@@ -3,6 +3,7 @@ import {
   eventsSubscription,
   exportRpc,
   listRpc,
+  readBytesRpc,
   readRpc,
   setFolderRpc,
   settingsDefinition,
@@ -17,6 +18,7 @@ import {
   getWorkspace,
   listArtifacts,
   readArtifact,
+  readArtifactBytes,
   requireFolder,
   resolveArtifact,
   setFolder,
@@ -61,11 +63,15 @@ export default function contribute(server: PluginServerContext) {
   });
 
   server.handle(readRpc, async ({ workspaceId, path }, { paseo }) =>
-    readArtifact((await locate(paseo, workspaceId, path)).real),
+    readArtifact(await locate(paseo, workspaceId, path)),
+  );
+
+  server.handle(readBytesRpc, async ({ workspaceId, path }, { paseo }) =>
+    readArtifactBytes(await locate(paseo, workspaceId, path)),
   );
 
   server.handle(writeRpc, async ({ workspaceId, path, text, baseModifiedMs }, { paseo }) =>
-    writeArtifact((await locate(paseo, workspaceId, path, true)).real, text, baseModifiedMs),
+    writeArtifact(await locate(paseo, workspaceId, path, true), text, baseModifiedMs),
   );
 
   server.handle(exportRpc, async ({ workspaceId, path, as }, { paseo }) => {

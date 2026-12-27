@@ -113,9 +113,16 @@ ${body}
   return inlineImages(html, baseDir, root);
 }
 
-/** The artifact's content converted to `as`. Only md→md, md→html, and html→html are supported. */
-export async function render(artifact: ResolvedArtifact, as: ArtifactFormat): Promise<string> {
+/**
+ * The artifact's content converted to `as`. Only md→md, md→html, html→html, and pdf→pdf are
+ * supported; a PDF is copied as it is.
+ */
+export async function render(artifact: ResolvedArtifact, as: ArtifactFormat): Promise<string | Uint8Array> {
   const { real, root, format } = artifact;
+  if (format === "pdf" || as === "pdf") {
+    if (format !== as) throw new Error("Only PDF artifacts can be exported as PDF, and only as PDF.");
+    return (await readFileNoFollow(real)).bytes;
+  }
   const text = (await readFileNoFollow(real)).bytes.toString("utf8");
   if (format === as) return as === "html" ? inlineImages(text, dirname(real), root) : text;
   if (format === "md" && as === "html") {
@@ -133,11 +140,11 @@ function isExists(error: unknown): boolean {
  * Writes `dir/name.ext`, or `dir/name (n).ext` when that is taken. Creates the file exclusively,
  * so it never overwrites a file and never follows a symbolic link already at that path.
  */
-async function writeNewFile(dir: string, name: string, ext: string, text: string): Promise<string> {
+async function writeNewFile(dir: string, name: string, ext: string, data: string | Uint8Array): Promise<string> {
   for (let n = 0; n < 1000; n++) {
     const target = join(dir, n === 0 ? `${name}.${ext}` : `${name} (${n}).${ext}`);
     try {
-      await createExclusive(target, text);
+      await createExclusive(target, data);
       return target;
     } catch (error) {
       if (!isExists(error)) throw error;
@@ -179,6 +186,18 @@ export async function shareArtifact(
 ): Promise<string> {
   if (process.platform !== "darwin") {
     throw new Error("Copy file and Open in browser need a macOS daemon. Use Export instead.");
+  }
+  if (artifact.format === "pdf") {
+    // A PDF needs no conversion: copy or open the file itself.
+    if (action === "copyFile") {
+      await execCommand("osascript", [
+        "-e",
+        `set the clipboard to (POSIX file ${appleScriptString(artifact.real)})`,
+      ]);
+      return `Copied ${basename(artifact.real)}. Paste it into a chat or an email.`;
+    }
+    await execCommand("open", [artifact.real]);
+    return `Opened ${basename(artifact.real)} in your default PDF app.`;
   }
   if (action === "copyFile") {
     const file = await tempCopy(artifact, as);

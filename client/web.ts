@@ -1,7 +1,7 @@
 import type { PluginHostProps } from "@getpaseo/plugin/client";
 import type { EditorView, EditorViewConfig } from "@codemirror/view";
 import { Platform } from "react-native";
-import type { ArtifactFormat } from "../shared/contracts";
+import type { TextFormat } from "../shared/contracts";
 import { createMergeBase, type MergeBase, mergeEdited, type Span } from "./markdown-merge";
 
 // The only module that touches browser APIs. Every export is a no-op off the web.
@@ -16,7 +16,7 @@ export function mountEditor(
   parent: unknown,
   text: string,
   theme: PluginHostProps["theme"],
-  format: ArtifactFormat,
+  format: TextFormat,
   onChange: (text: string) => void,
 ): SourceEditorHandle | null {
   if (Platform.OS !== "web" || !parent) return null;
@@ -87,13 +87,18 @@ export function mountEditor(
 // Browser globals, typed here because the plugin compiles without the DOM library.
 const browser = globalThis as unknown as {
   URL: { createObjectURL(blob: unknown): string; revokeObjectURL(url: string): void };
-  Blob: new (parts: string[], options: { type: string }) => unknown;
+  Blob: new (parts: Array<string | Uint8Array>, options: { type: string }) => unknown;
 };
+
+/** A blob URL holding `data` with media type `type`, for `DocumentFrame`. Null off the web. */
+export function createBlobUrl(data: string | Uint8Array, type: string): string | null {
+  if (Platform.OS !== "web") return null;
+  return browser.URL.createObjectURL(new browser.Blob([data], { type }));
+}
 
 /** A blob URL holding `html`, for `DocumentFrame`. Null off the web. */
 export function createHtmlUrl(html: string): string | null {
-  if (Platform.OS !== "web") return null;
-  return browser.URL.createObjectURL(new browser.Blob([html], { type: "text/html" }));
+  return createBlobUrl(html, "text/html");
 }
 
 export function revokeUrl(url: string) {

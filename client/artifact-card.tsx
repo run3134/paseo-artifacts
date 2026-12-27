@@ -3,6 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { TimelineData } from "../shared/contracts";
+import { formatIcon } from "./format-icon";
 import { showArtifact } from "./store";
 
 /** The row an agent's `show_artifact` call leaves in the timeline. Pressing it opens the artifact. */
@@ -38,7 +39,7 @@ export function ArtifactCard({ item, theme }: PluginTimelineItemProps<TimelineDa
       onPress={() => showArtifact(workspaceId, path)}
       style={styles.card}
     >
-      <Icon name={format === "html" ? "FileCode" : "FileText"} size={20} color={theme.colors.accent} />
+      <Icon name={formatIcon(format)} size={20} color={theme.colors.accent} />
       <View style={styles.texts}>
         <Text style={styles.title} numberOfLines={1}>
           {title}

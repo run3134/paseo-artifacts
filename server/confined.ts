@@ -15,6 +15,7 @@ const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 export class OutsideFolderError extends Error {}
 export class MissingFileError extends Error {}
+export class FileTooLargeError extends Error {}
 
 /** True when `path` is `root` or inside it. Both must be real, absolute paths. */
 export function isInside(root: string, path: string): boolean {
@@ -69,7 +70,7 @@ export async function readFileNoFollow(path: string, maxBytes?: number): Promise
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw new Error(`${path} is not a regular file.`);
-    if (maxBytes !== undefined && info.size > maxBytes) throw new Error(`${path} is too large.`);
+    if (maxBytes !== undefined && info.size > maxBytes) throw new FileTooLargeError(`${path} is too large.`);
     return { bytes: await handle.readFile(), mtimeMs: info.mtimeMs };
   } finally {
     await handle.close();
@@ -106,19 +107,19 @@ export async function writeFileNoFollow(path: string, text: string): Promise<num
 }
 
 /** Creates a new file; fails with EEXIST when anything, including a symbolic link, is there. */
-export async function createExclusive(path: string, text: string): Promise<void> {
+export async function createExclusive(path: string, data: string | Uint8Array): Promise<void> {
   const handle = await open(path, "wx", 0o644);
   try {
-    await handle.writeFile(text, "utf8");
+    await handle.writeFile(data);
   } finally {
     await handle.close();
   }
 }
 
 /** Replaces `path` with a new file, removing whatever was there (a link is removed, not followed). */
-export async function replaceExclusive(path: string, text: string): Promise<void> {
+export async function replaceExclusive(path: string, data: string | Uint8Array): Promise<void> {
   await rm(path, { force: true });
-  await createExclusive(path, text);
+  await createExclusive(path, data);
 }
 
 /** Checks that `dir` is a real directory owned by this process's user, not a symbolic link. */
